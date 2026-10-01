@@ -1,0 +1,103 @@
+input:
+  root: data
+  pattern: "**/*.npz"
+  exclude_names: [objects.npz, quality.npz]
+  fps: 30
+  unit: m
+  up_axis: y
+  fields:
+    poses: null
+    root_translation: null
+    identity_coeffs: null
+    joint_names: null
+    joints: null
+    vertices: null
+
+output_dir: results
+mode: balanced  # fast | balanced | strict
+device: cpu
+workers: 1
+dataset: default
+
+somax:
+  code_path: null
+  assets_path: null
+  model_path: null
+  gender: neutral
+  low_lod: true
+  batch_size: 64
+
+features:
+  large_distortion: true
+  self_penetration: true
+  skin_fold_bulge: true
+  body_jitter: true
+  foot_slide: true
+  float: true
+  ground_penetration: true
+  human_object_penetration: true
+  object_jitter: true
+  object_trajectory: true
+
+thresholds: &default_thresholds
+  candidate:
+    event_merge_gap_frames: 2
+    event_context_frames: 5
+    representatives_per_event: 5
+    max_candidate_fraction: 0.15
+    max_candidate_frames: 500
+    periodic_audit_stride: 30
+  large_distortion:
+    joint_rotation_warning_rad: 2.6
+    frame_rotation_jump_rad: 1.2
+    min_duration_frames: 1
+  self_penetration:
+    n_points_uniform: 300
+    min_collision_samples: 5
+    verify_checks: 3
+    seed: 0
+    proximity_m: 0.03
+  skin_fold_bulge:
+    bend_candidate_rad: 1.8
+    area_ratio_min: 0.25
+    area_ratio_max: 4.0
+  body_jitter:
+    root_acceleration_mps2: 25.0
+    root_jerk_mps3: 500.0
+    joint_rotation_acceleration_radps2: 80.0
+    min_duration_frames: 3
+  foot_slide:
+    contact_height_m: 0.035
+    contact_vertical_speed_mps: 0.12
+    horizontal_speed_mps: 0.15
+    min_duration_frames: 3
+  float:
+    height_m: 0.08
+    min_duration_frames: 9
+    ground_quantile: 0.05
+  ground_penetration:
+    warning_depth_m: 0.02
+    reject_depth_m: 0.05
+    ground_quantile: 0.05
+  human_object_penetration:
+    proximity_m: 0.03
+    reject_depth_m: 0.02
+  object_jitter:
+    acceleration_mps2: 25.0
+    jerk_mps3: 500.0
+    angular_acceleration_radps2: 80.0
+    min_duration_frames: 3
+  object_trajectory:
+    rotation_orthogonality_error: 0.001
+    rotation_det_error: 0.001
+    translation_step_m: 0.5
+    rotation_step_rad: 2.0
+
+datasets:
+  default:
+    thresholds: *default_thresholds
+  # 示例：
+  # GRAB:
+  #   thresholds:
+  #     foot_slide:
+  #       horizontal_speed_mps: 0.12
