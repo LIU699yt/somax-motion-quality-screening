@@ -1,4 +1,11 @@
-"""检测非法旋转、瞬移和突然翻转等物体轨迹异常。"""
+'''检测物体轨迹异常。
+
+思路：检查 NaN/Inf、旋转矩阵正交性和行列式，并检测单帧瞬移及极端旋转。
+这些是刚体轨迹本身的确定错误，与高频但数值合法的“物体抖动”分开处理。
+
+输出：quality.json 中的 checks.object_trajectory。
+参数：见本文件 PARAMETERS。
+'''
 
 from __future__ import annotations
 
@@ -9,11 +16,19 @@ from ..model import SequenceContext, result
 from .common import mask_events
 
 
+PARAMETERS = {
+    "rotation_orthogonality_error": 0.001,
+    "rotation_det_error": 0.001,
+    "translation_step_m": 0.5,
+    "rotation_step_rad": 2.0,
+}
+
+
 def detect(context: SequenceContext, backend) -> dict:
     objects = context.data.objects
     if objects is None:
         return result("unavailable", reason="object motion is missing")
-    cfg = context.thresholds["object_trajectory"]
+    cfg = context.parameters["object_trajectory"]
     rotation = objects.rotation.astype(np.float64)
     translation = objects.translation.astype(np.float64)
     if not np.isfinite(rotation).all() or not np.isfinite(translation).all():

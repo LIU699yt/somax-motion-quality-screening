@@ -1,103 +1,62 @@
+# 输入数据设置
 input:
+  # 数据集根目录；可写绝对路径，也可写相对于本配置文件的路径。
   root: data
+  # 在 root 下递归查找人体序列。一般不需要修改。
   pattern: "**/*.npz"
+  # 这些 NPZ 是辅助文件，不作为人体序列处理。
   exclude_names: [objects.npz, quality.npz]
+  # 文件或 meta.json 没有帧率时使用的默认值。
   fps: 30
+  # 当前指标按“米”计算；输入不是米时必须先统一单位。
   unit: m
+  # 竖直向上的坐标轴，可选 x、y、z。
   up_axis: y
+  # 留空会自动识别常见字段名；自动识别失败时填写 NPZ 中的真实键名。
   fields:
-    poses: null
-    root_translation: null
-    identity_coeffs: null
-    joint_names: null
-    joints: null
-    vertices: null
+    poses: null                 # 局部关节旋转，形状 (T,J,3) 或 (T,J*3)
+    root_translation: null      # 根节点平移，形状 (T,3)
+    identity_coeffs: null       # 人物 identity/shape 参数
+    joint_names: null           # 关节名称
+    joints: null                # 可选的世界坐标关节，形状 (T,J,3)
+    vertices: null              # 可选的网格顶点，形状 (T,V,3)
 
+# 筛选报告输出目录；不会修改输入数据。
 output_dir: results
-mode: balanced  # fast | balanced | strict
+
+# fast：只做低成本扫描；balanced：推荐，增加周期审计；strict：检查全部候选帧。
+mode: balanced
+
+# 人体几何重建使用的设备。无 GPU 时填 cpu；使用 GPU 时填 cuda 或 cuda:0。
 device: cpu
-workers: 1
-dataset: default
 
-somax:
-  code_path: null
-  assets_path: null
-  model_path: null
-  gender: neutral
-  low_lod: true
-  batch_size: 64
+# 数据集名称。只有存在数据集专用参数时才需要对应修改。
+dataset: ParaHome
 
+# 人体几何后端。大型形变、自穿模、局部折痕和候选渲染需要这些路径。
+geometry_backend:
+  code_path: null              # 几何模型 Python 工程根目录
+  module_path: null            # 几何层所在的 Python 模块，例如 package.geometry
+  class_name: null             # 几何层类名，例如 GeometryLayer
+  assets_path: null            # 几何模型的模板、拓扑和权重目录
+  model_path: null             # identity/shape 模型目录或模型文件
+  identity_model_type: null    # 几何层需要的 identity 模型类型；按所用后端填写
+  gender: neutral              # 默认 identity 类型；meta.json 可逐序列覆盖
+  low_lod: true                # true 更快、更省显存，适合批量筛选
+  batch_size: 64               # 几何前向批大小；显存不足时调小
+  compute_joints: true         # 输入缺少 joints 时是否通过几何后端计算
+  max_cached_identities: 1     # 同时缓存的 identity 数；调大可提速但增加显存
+
+# 功能开关。true 表示运行，false 表示跳过并在报告中标记 unavailable。
+# 各功能的判定参数位于对应 quality_screening/detectors/detect_xxx.py 的 PARAMETERS。
 features:
-  large_distortion: true
-  self_penetration: true
-  skin_fold_bulge: true
-  body_jitter: true
-  foot_slide: true
-  float: true
-  ground_penetration: true
-  human_object_penetration: true
-  object_jitter: true
-  object_trajectory: true
-
-thresholds: &default_thresholds
-  candidate:
-    event_merge_gap_frames: 2
-    event_context_frames: 5
-    representatives_per_event: 5
-    max_candidate_fraction: 0.15
-    max_candidate_frames: 500
-    periodic_audit_stride: 30
-  large_distortion:
-    joint_rotation_warning_rad: 2.6
-    frame_rotation_jump_rad: 1.2
-    min_duration_frames: 1
-  self_penetration:
-    n_points_uniform: 300
-    min_collision_samples: 5
-    verify_checks: 3
-    seed: 0
-    proximity_m: 0.03
-  skin_fold_bulge:
-    bend_candidate_rad: 1.8
-    area_ratio_min: 0.25
-    area_ratio_max: 4.0
-  body_jitter:
-    root_acceleration_mps2: 25.0
-    root_jerk_mps3: 500.0
-    joint_rotation_acceleration_radps2: 80.0
-    min_duration_frames: 3
-  foot_slide:
-    contact_height_m: 0.035
-    contact_vertical_speed_mps: 0.12
-    horizontal_speed_mps: 0.15
-    min_duration_frames: 3
-  float:
-    height_m: 0.08
-    min_duration_frames: 9
-    ground_quantile: 0.05
-  ground_penetration:
-    warning_depth_m: 0.02
-    reject_depth_m: 0.05
-    ground_quantile: 0.05
-  human_object_penetration:
-    proximity_m: 0.03
-    reject_depth_m: 0.02
-  object_jitter:
-    acceleration_mps2: 25.0
-    jerk_mps3: 500.0
-    angular_acceleration_radps2: 80.0
-    min_duration_frames: 3
-  object_trajectory:
-    rotation_orthogonality_error: 0.001
-    rotation_det_error: 0.001
-    translation_step_m: 0.5
-    rotation_step_rad: 2.0
-
-datasets:
-  default:
-    thresholds: *default_thresholds
-  # 示例：
-  # GRAB:
-  #   thresholds:
-  #     foot_slide:
-  #       horizontal_speed_mps: 0.12
+  large_distortion: true          # 大型异常扭曲
+  self_penetration: true          # 人体自穿模
+  skin_fold_bulge: true           # 糖纸效应、局部折痕及鼓包
+  body_jitter: true               # 人体抖动
+  foot_slide: true                # 脚滑
+  float: true                     # 浮空
+  ground_penetration: true        # 人体穿地
+  human_object_penetration: true  # 人物—物体穿模
+  object_jitter: true             # 物体抖动
+  object_trajectory: true         # 物体轨迹异常

@@ -5,6 +5,17 @@ import numpy as np
 from .math_utils import contiguous_ranges
 
 
+# 候选帧只控制昂贵几何复核和周期审计，不限制异常事件数量。
+CANDIDATE_PARAMETERS = {
+    "event_merge_gap_frames": 2,
+    "event_context_frames": 2,
+    "representatives_per_event": 3,
+    "max_candidate_fraction": 0.02,
+    "max_candidate_frames": 100,
+    "periodic_audit_stride": 300,
+}
+
+
 def events_from_score(
     score: np.ndarray,
     threshold: float,
@@ -63,12 +74,14 @@ def representative_frames(
     if len(selected) <= budget:
         return sorted(selected)
 
-    # Preserve the peak of every event before filling remaining budget globally.
+    # The budget is soft: it limits context and periodic audit frames, never
+    # anomaly events.  A poor sequence with many independent events must keep
+    # at least one representative for every event.
     peaks = {
         start + int(np.nanargmax(scores[start : end + 1]))
         for start, end in ranges
     }
     if len(peaks) >= budget:
-        return sorted(peaks, key=lambda i: scores[i], reverse=True)[:budget]
+        return sorted(peaks)
     remaining = sorted(selected - peaks, key=lambda i: scores[i], reverse=True)
     return sorted(peaks | set(remaining[: budget - len(peaks)]))

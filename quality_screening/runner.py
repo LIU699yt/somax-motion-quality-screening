@@ -1,3 +1,9 @@
+'''批量筛选的公共编排。
+
+负责读取 config.yml、遍历序列、依次调用已启用检测器，并保存每序列 JSON 和汇总 JSON。
+检测公式和参数不放在这里，全部由对应 detect_xxx.py 管理。
+'''
+
 from __future__ import annotations
 
 import importlib
@@ -10,21 +16,18 @@ from typing import Any
 import yaml
 
 from .context import build_context
-from .detectors import DETECTORS
+from .detectors import DETECTORS, detector_parameters
 from .input_adapter import discover_sequences, load_sequence
-from .math_utils import merge_dict
-from .somax_backend import SomaxBackend
+from .geometry_backend import GeometryBackend
 
 
 def load_config(path: Path) -> dict[str, Any]:
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     if config.get("mode") not in {"fast", "balanced", "strict"}:
         raise ValueError("mode must be fast, balanced, or strict")
-    base = config["thresholds"]
     dataset = config.get("dataset", "default")
-    override = config.get("datasets", {}).get(dataset, {}).get("thresholds", {})
-    config["active_thresholds"] = merge_dict(base, override)
-    config["somax"]["device"] = config.get("device", "cpu")
+    config["active_parameters"] = detector_parameters(dataset)
+    config["geometry_backend"]["device"] = config.get("device", "cpu")
     return config
 
 
@@ -47,7 +50,7 @@ def sequence_status(checks: dict[str, dict]) -> str:
     return "pass"
 
 
-def process_sequence(path: Path, root: Path, config: dict, backend: SomaxBackend) -> dict:
+def process_sequence(path: Path, root: Path, config: dict, backend: GeometryBackend) -> dict:
     try:
         data = load_sequence(path, root, config["input"])
     except Exception as error:
@@ -57,7 +60,12 @@ def process_sequence(path: Path, root: Path, config: dict, backend: SomaxBackend
             "input_error": str(error),
             "checks": {},
         }
-    context = build_context(data, config, config["active_thresholds"], config["mode"])
+    if data.joints is None and backend.available and config["geometry_backend"].get("compute_joints", True):
+        try:
+            data.joints = backend.joints(data, list(range(data.num_frames)))
+        except Exception as error:
+            data.warnings.append(f"geometry joint reconstruction failed: {error}")
+    context = build_context(data, config, config["active_parameters"], config["mode"])
     checks = {}
     for name, enabled in config["features"].items():
         if not enabled:
@@ -93,13 +101,14 @@ def run(config_path: Path) -> dict:
     config = load_config(config_path)
     input_root = Path(config["input"]["root"]).expanduser()
     if not input_root.is_absolute():
-        input_root = (config_path.parent / input_root).resolve()
+        input_root = config_path.parent / input_root
+    input_root = input_root.resolve()
     config["input"]["root"] = str(input_root)
     output_root = Path(config["output_dir"]).expanduser()
     if not output_root.is_absolute():
         output_root = (config_path.parent / output_root).resolve()
     paths = discover_sequences(config["input"])
-    backend = SomaxBackend(config["somax"])
+    backend = GeometryBackend(config["geometry_backend"])
     reports = []
     for index, path in enumerate(paths, 1):
         report = process_sequence(path, input_root, config, backend)
@@ -115,8 +124,8 @@ def run(config_path: Path) -> dict:
         "created_at": datetime.now(timezone.utc).isoformat(),
         "mode": config["mode"],
         "dataset": config.get("dataset", "default"),
-        "somax_backend_available": backend.available,
-        "somax_backend_reason": backend.reason,
+        "geometry_backend_available": backend.available,
+        "geometry_backend_reason": backend.reason,
         "total_sequences": len(reports),
         "status_counts": counts,
         "reports": [{"sequence_id": x.get("sequence_id"), "status": x["sequence_status"]} for x in reports],

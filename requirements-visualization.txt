@@ -1,0 +1,4 @@
+# 先安装 requirements.txt；以下只用于候选图片和视频渲染。
+pyrender>=0.1.45
+Pillow>=10.0
+PyOpenGL>=3.1.7

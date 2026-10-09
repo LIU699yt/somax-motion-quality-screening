@@ -1,4 +1,8 @@
-"""Read common SOMA-X NPZ layouts without requiring a publication schema."""
+'''读取 人体几何模型 序列和物体数据。
+
+思路：兼容常见 NPZ 字段名；有歧义时使用 config.yml 的 input.fields。
+只负责读取和形状标准化，不在这里执行任何质量判断。
+'''
 
 from __future__ import annotations
 
@@ -59,6 +63,15 @@ def _normalize_translation(values: np.ndarray | None, frames: int) -> np.ndarray
     return translation
 
 
+def _object_mesh_path(sequence_path: Path, object_id: str, part_id: str) -> Path | None:
+    """Resolve the unified dataset object layout without assuming sequence depth."""
+    for parent in sequence_path.parents:
+        candidate = parent / "objects" / object_id / "parts" / f"{part_id}.obj"
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
 def _load_objects(sequence_path: Path, frames: int, metadata: dict) -> ObjectMotion | None:
     candidates = []
     configured = metadata.get("object_motion_file")
@@ -73,9 +86,26 @@ def _load_objects(sequence_path: Path, frames: int, metadata: dict) -> ObjectMot
             return None
         rotation = np.asarray(npz["rotation"], dtype=np.float32)
         translation = np.asarray(npz["translation"], dtype=np.float32)
+    if rotation.ndim == 3 and rotation.shape[1:] == (3, 3):
+        rotation = rotation[:, None]
+    if translation.ndim == 2 and translation.shape[1:] == (3,):
+        translation = translation[:, None]
+    if rotation.ndim != 4 or rotation.shape[-2:] != (3, 3):
+        raise ValueError(f"object rotation must have shape (T,O,3,3), got {rotation.shape}")
+    if translation.ndim != 3 or translation.shape[-1] != 3:
+        raise ValueError(f"object translation must have shape (T,O,3), got {translation.shape}")
     if len(rotation) != frames or len(translation) != frames:
         raise ValueError("object and human frame counts differ")
-    return ObjectMotion(rotation, translation, list(metadata.get("object_parts", [])))
+    if rotation.shape[1] != translation.shape[1]:
+        raise ValueError("object rotation and translation counts differ")
+    parts = []
+    for source in metadata.get("object_parts", []):
+        part = dict(source)
+        mesh_path = _object_mesh_path(sequence_path, str(part.get("object_id")), str(part.get("part_id")))
+        if mesh_path is not None:
+            part["mesh_path"] = str(mesh_path)
+        parts.append(part)
+    return ObjectMotion(rotation, translation, parts)
 
 
 def load_sequence(path: Path, root: Path, input_config: dict) -> SequenceData:
@@ -85,7 +115,7 @@ def load_sequence(path: Path, root: Path, input_config: dict) -> SequenceData:
     with np.load(path, allow_pickle=True) as npz:
         raw_poses = _field(npz, "poses", fields.get("poses"))
         if raw_poses is None:
-            raise ValueError("no SOMA-X pose field found")
+            raise ValueError("no 人体几何模型 pose field found")
         poses = _normalize_poses(raw_poses)
         translation = _normalize_translation(
             _field(npz, "root_translation", fields.get("root_translation")), len(poses)
@@ -116,7 +146,9 @@ def load_sequence(path: Path, root: Path, input_config: dict) -> SequenceData:
         warnings.append("precomputed vertices frame count does not match poses and was ignored")
         vertices = None
     objects = _load_objects(path, len(poses), metadata)
-    sequence_id = str(path.relative_to(root).with_suffix("")).replace("\\", "/")
+    sequence_id = str(
+        metadata.get("sequence_id", str(path.relative_to(root).with_suffix("")).replace("\\", "/"))
+    )
     return SequenceData(
         sequence_id=sequence_id,
         source_path=path,

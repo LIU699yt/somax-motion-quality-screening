@@ -38,7 +38,7 @@ class SequenceData:
 class SequenceContext:
     data: SequenceData
     config: dict[str, Any]
-    thresholds: dict[str, Any]
+    parameters: dict[str, Any]
     mode: str
     pose_rotation_step: np.ndarray
     root_velocity: np.ndarray
